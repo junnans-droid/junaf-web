@@ -493,7 +493,7 @@
   async function renderAccounts() {
     const data = await api('/accounts');
     if (!adminAuthenticated || location.hash !== '#accounts') return;
-    const area = section('JUNAF 用户', '在线表示近 2 分钟内有有效的统一账号会话活动。列表每 30 秒更新。');
+    const area = section('原 JUNAF 用户', '在线表示近 2 分钟内有有效的统一账号会话活动。列表每 30 秒更新。');
     const results = node('div');
     const status = node('p');
     status.setAttribute('role', 'status');
@@ -509,7 +509,22 @@
       statistics.replaceChildren(original, listening);
     }).catch(() => statistics.replaceChildren(node('p', '账号统计暂不可用，请确认总后台验证器会话后刷新。')));
     area.append(results, status);
+    const playerArea = section('Player 用户', '此表显示 Player 独立账号。验证状态和权限按 Player 数据显示。');
+    const playerResults = node('div');
+    playerResults.append(node('p', '正在读取 Player 用户…'));
+    playerArea.append(playerResults);
+    api('/player/users').then(({users}) => {
+      playerResults.replaceChildren();
+      table(playerResults, [
+        ['邮箱', row => row.email], ['称呼', row => row.displayName || '—'],
+        ['账号类型', () => 'Player'],
+        ['邮箱验证', row => row.emailVerified ? '已验证' : '待验证'],
+        ['角色', row => row.modulePermissions?.includes('player') ? 'Player 管理员' : '听众'],
+        ['在线状态', row => row.online ? '在线' : '离线']
+      ], users || [], '当前没有 Player 用户。');
+    }).catch(() => playerResults.replaceChildren(node('p', 'Player 用户暂不可用，请重新验证管理员身份后刷新。')));
     const columns = [['邮箱', row => row.email], ['称呼', row => row.name || '—'],
+      ['账号类型', row => typeof row.online === 'boolean' ? '原 JUNAF · 已关联 Player' : '原 JUNAF'],
       ['账号状态', row => row.status],
       ['在线状态', row => row.online === true ? '在线' : row.online === false ? '离线' : '未关联 Player'],
       ['是否艺术家', row => ({approved:'是',pending:'待审核',rejected:'否（未通过）'})[row.artistStatus] || '否'],
