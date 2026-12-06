@@ -497,6 +497,17 @@
     const results = node('div');
     const status = node('p');
     status.setAttribute('role', 'status');
+    const statistics = node('div');
+    statistics.setAttribute('aria-live', 'polite');
+    statistics.append(node('p', '正在读取全库账号统计…'));
+    area.append(statistics);
+    api('/account-statistics').then(({legacy, player}) => {
+      const original = section('原 JUNAF 账号统计', '总数包括原 JUNAF 账号集合中的所有状态。');
+      original.append(node('p', `总计 ${legacy.total} · 有效 ${legacy.active}`));
+      const listening = section('Player 账号统计', '已关联数按绑定关系统计。两套账号总数不能相加当作独立用户数。');
+      listening.append(node('p', `总计 ${player.total} · 已验证邮箱 ${player.verified} · 已关联 ${player.linked}`));
+      statistics.replaceChildren(original, listening);
+    }).catch(() => statistics.replaceChildren(node('p', '账号统计暂不可用，请确认总后台验证器会话后刷新。')));
     area.append(results, status);
     const columns = [['邮箱', row => row.email], ['称呼', row => row.name || '—'],
       ['账号状态', row => row.status],
