@@ -18,6 +18,7 @@
     video: ['07 / VIDEO', '影像作品', '审核视频投稿，调整艺术家每日视频上传额度。'],
     thinking: ['08 / THINKING', '思考文章', '审核文章投稿，调整艺术家每日投稿额度。'],
     tools: ['09 / TOOLS', '工具', '将自主开发的工具组织在统一入口。'],
+    'chord-storage': ['CHORD / STORAGE', 'Chord 云空间', '按 JUNAF 账号查询用量并调整云曲库额度。'],
     system: ['10 / SYSTEM', '系统与注册', '检查后台连接，并管理新用户注册。']
   };
   const statusText = {awaiting_payment: '待付款', submitted: '待核款', provisional: '临时权益中',
@@ -586,6 +587,85 @@
       link.href = '/tools/'; area.append(link);
     }
   }
+  function renderChordStorage() {
+    const area = section('账号额度', '输入用户的 JUNAF 账号邮箱。默认额度为 1 GiB，可设置 0–20 GiB。');
+    const form = node('form');
+    const email = formField(form, '用户邮箱', 'email', 'email');
+    const limit = formField(form, '额度（GiB）', 'gib', 'number');
+    email.required = true;
+    limit.min = '0';
+    limit.max = '20';
+    limit.step = '0.01';
+    limit.disabled = true;
+    const lookup = node('button', '查询');
+    lookup.type = 'submit';
+    const save = node('button', '保存额度');
+    save.type = 'submit';
+    save.disabled = true;
+    const result = node('p');
+    result.setAttribute('role', 'status');
+    form.append(lookup, save);
+    area.append(form, result);
+    let selectedEmail = '';
+    let busy = false;
+    const canonicalEmail = () => email.value.trim().toLowerCase();
+    function syncControls() {
+      const selected = selectedEmail !== '' && selectedEmail === canonicalEmail();
+      lookup.disabled = busy;
+      save.disabled = busy || !selected;
+      limit.disabled = busy || !selected;
+      email.readOnly = busy;
+    }
+    email.addEventListener('input', () => {
+      selectedEmail = '';
+      limit.value = '';
+      result.textContent = '';
+      syncControls();
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (busy) return;
+      const address = canonicalEmail();
+      const writing = event.submitter === save;
+      const gib = limit.valueAsNumber;
+      if (writing && (address !== selectedEmail || !Number.isFinite(gib) || !limit.checkValidity())) {
+        result.textContent = '请先查询该账号，再填写有效额度。';
+        return;
+      }
+      if (!writing) selectedEmail = '';
+      busy = true;
+      syncControls();
+      result.textContent = writing ? '正在保存…' : '正在查询…';
+      try {
+        const endpoint = origin + '/api/tools/chord-cloud/admin/quota';
+        const response = await fetch(writing ? endpoint : endpoint + '?' + new URLSearchParams({email: address}), {
+          method: writing ? 'PUT' : 'GET', credentials: 'include', cache: 'no-store',
+          headers: writing ? {'Content-Type': 'application/json'} : {},
+          body: writing ? JSON.stringify({email: address, gib}) : undefined,
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!area.isConnected) return;
+        if (response.status === 401 || response.status === 403) {
+          lock();
+          message('管理员会话已失效，请重新登录。');
+          return;
+        }
+        const data = await response.json();
+        if (!response.ok) throw Error(data.message || '云空间暂不可用');
+        const unit = 1024 ** 3;
+        selectedEmail = address;
+        limit.value = (data.limit / unit).toFixed(2);
+        result.textContent = (writing ? '已保存。' : '') + '已用 ' + (data.used / unit).toFixed(3)
+          + ' GiB，可用 ' + (Math.max(0, data.limit - data.used) / unit).toFixed(3) + ' GiB。';
+      } catch (error) {
+        result.textContent = error.message;
+      } finally {
+        busy = false;
+        syncControls();
+      }
+    });
+  }
+
   async function loadView() {
     if(!adminAuthenticated)return;
     const view = Object.hasOwn(views, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
@@ -611,6 +691,7 @@
       else if (view === 'review') await renderReview();
       else if (view === 'orders') await renderOrders();
       else if (view === 'accounts') await renderAccounts();
+      else if (view === 'chord-storage') renderChordStorage();
       else if (view === 'system') await renderSystem();
       else renderPlanned(view);
       message('已更新');
